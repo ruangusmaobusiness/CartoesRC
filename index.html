@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="theme-color" content="#0d0d14"/>
+<title>💳 Cartões da Casa</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0d0d14;font-family:'Segoe UI',sans-serif;color:#e8e8f0}
+  input,select{font-family:inherit}
+  ::-webkit-scrollbar{width:4px}
+  ::-webkit-scrollbar-track{background:#111}
+  ::-webkit-scrollbar-thumb{background:#333;border-radius:4px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+// ── CONFIG FIREBASE ──────────────────────────────────────────────────────────
+const FIREBASE_URL = "https://cartoesgp-bcbac-default-rtdb.firebaseio.com";
+
+async function dbGet() {
+  const r = await fetch(`${FIREBASE_URL}/cartoes.json`);
+  return r.ok ? r.json() : null;
+}
+async function dbSet(data) {
+  await fetch(`${FIREBASE_URL}/cartoes.json`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+// ── DADOS INICIAIS ───────────────────────────────────────────────────────────
+const INITIAL = [
+  { id:1,  nome:"Santander Ruan",  cor:"#c0392b", limite:5000,  usado:0, vencimento:"07", melhorCompra:"01" },
+  { id:2,  nome:"Mercado Livre",   cor:"#c8a200", limite:3000,  usado:0, vencimento:"10", melhorCompra:"05" },
+  { id:3,  nome:"Inter – Ruan",    cor:"#e67e22", limite:4000,  usado:0, vencimento:"18", melhorCompra:"12" },
+  { id:4,  nome:"Inter Mei",       cor:"#cf6d17", limite:4000,  usado:0, vencimento:"20", melhorCompra:"14" },
+  { id:5,  nome:"Porto Seguro",    cor:"#1a3a6b", limite:6000,  usado:0, vencimento:"23", melhorCompra:"14" },
+  { id:6,  nome:"Infinite",        cor:"#333333", limite:10000, usado:0, vencimento:"25", melhorCompra:"14" },
+  { id:7,  nome:"Carrefour",       cor:"#00a0e0", limite:2000,  usado:0, vencimento:"25", melhorCompra:"14" },
+  { id:8,  nome:"Recarga Pay",     cor:"#7a7a7a", limite:2000,  usado:0, vencimento:"22", melhorCompra:"13" },
+  { id:9,  nome:"Nubank – Ruan",   cor:"#6c3ca4", limite:8000,  usado:0, vencimento:"29", melhorCompra:"20" },
+  { id:10, nome:"Nubank – Cintia", cor:"#8b52c8", limite:5000,  usado:0, vencimento:"28", melhorCompra:"21" },
+  { id:11, nome:"C6",              cor:"#b5964a", limite:4000,  usado:0, vencimento:"05", melhorCompra:"27" },
+];
+
+// ── HELPERS ──────────────────────────────────────────────────────────────────
+const fmt      = v => Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const fmtS     = v => v>=1000?`R$${(v/1000).toFixed(1)}k`:`R$${v}`;
+const pct      = (u,l) => !l?0:Math.min(100,Math.round((u/l)*100));
+const bColor   = p => p<50?"#22c55e":p<80?"#f59e0b":"#ef4444";
+const dias     = Array.from({length:31},(_,i)=>String(i+1).padStart(2,"0"));
+
+const IS = {
+  width:"100%",background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",
+  borderRadius:8,padding:"8px 10px",color:"#fff",fontSize:13,outline:"none",marginTop:3
+};
+
+// ── APP ──────────────────────────────────────────────────────────────────────
+function App() {
+  const [cards,setCards]     = React.useState(INITIAL);
+  const [loading,setLoading] = React.useState(true);
+  const [saving,setSaving]   = React.useState(false);
+  const [sync,setSync]       = React.useState(null);
+  const [editId,setEditId]   = React.useState(null);
+  const [form,setForm]       = React.useState({});
+  const [showAdd,setShowAdd] = React.useState(false);
+  const [view,setView]       = React.useState("table");
+  const [newCard,setNewCard] = React.useState({nome:"",cor:"#3b82f6",limite:"",usado:"",vencimento:"",melhorCompra:""});
+
+  React.useEffect(()=>{
+    load();
+    const t = setInterval(load,15000);
+    return ()=>clearInterval(t);
+  },[]);
+
+  async function load(){
+    try{
+      const d = await dbGet();
+      if(d&&Array.isArray(d)){setCards(d);setSync(new Date());}
+    }catch(e){}
+    finally{setLoading(false);}
+  }
+  async function save(upd){
+    setCards(upd);setSaving(true);
+    try{await dbSet(upd);setSync(new Date());}catch(e){}
+    finally{setSaving(false);}
+  }
+  async function addCard(){
+    if(!newCard.nome||!newCard.limite)return;
+    await save([...cards,{...newCard,id:Date.now(),limite:+newCard.limite,usado:+(newCard.usado||0)}]);
+    setNewCard({nome:"",cor:"#3b82f6",limite:"",usado:"",vencimento:"",melhorCompra:""});
+    setShowAdd(false);
+  }
+
+  const tL = cards.reduce((a,c)=>a+ +c.limite,0);
+  const tU = cards.reduce((a,c)=>a+ +c.usado,0);
+  const tP = pct(tU,tL);
+  const crit = cards.filter(c=>pct(c.usado,c.limite)>=80).length;
+  const aten = cards.filter(c=>{const p=pct(c.usado,c.limite);return p>=50&&p<80;}).length;
+
+  if(loading) return (
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:12,color:"#555"}}>
+      <div style={{fontSize:40}}>💳</div>
+      <div>Carregando...</div>
+    </div>
+  );
+
+  return (
+    <div style={{minHeight:"100vh",background:"#0d0d14"}}>
+      {/* HEADER */}
+      <div style={{background:"#13131f",borderBottom:"1px solid rgba(255,255,255,0.06)",padding:"18px 16px 0",position:"sticky",top:0,zIndex:100}}>
+        <div style={{maxWidth:980,margin:"0 auto"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+            <div>
+              <div style={{fontSize:9,letterSpacing:3,color:"#444",textTransform:"uppercase"}}>COMPARTILHADO</div>
+              <div style={{fontSize:18,fontWeight:800}}>💳 Cartões da Casa</div>
+            </div>
+            <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+              {saving&&<span style={{fontSize:10,color:"#7c3aed"}}>💾 Salvando…</span>}
+              {sync&&!saving&&<span style={{fontSize:9,color:"#444"}}>🔄 {sync.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</span>}
+              <Tbtn active={view==="table"} onClick={()=>setView("table")}>≡</Tbtn>
+              <Tbtn active={view==="grid"}  onClick={()=>setView("grid")}>⊞</Tbtn>
+              <button onClick={()=>setShowAdd(true)} style={{background:"linear-gradient(135deg,#7c3aed,#4f46e5)",border:"none",borderRadius:8,color:"#fff",padding:"8px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>+ Novo</button>
+            </div>
+          </div>
+
+          {/* KPIs */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:8,marginBottom:14}}>
+            {[
+              {l:"Limite",v:fmt(tL),c:"#a78bfa"},
+              {l:"Usado",v:fmt(tU),c:"#f87171"},
+              {l:"Disponível",v:fmt(tL-tU),c:"#34d399"},
+              {l:"🔴 Críticos",v:crit,c:"#ef4444",s:"cartões"},
+              {l:"⚠️ Atenção",v:aten,c:"#f59e0b",s:"cartões"},
+            ].map(k=>(
+              <div key={k.l} style={{background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.07)",borderRadius:10,padding:"8px 10px"}}>
+                <div style={{fontSize:8,color:"#444",textTransform:"uppercase",letterSpacing:1,marginBottom:3}}>{k.l}</div>
+                <div style={{fontSize:14,fontWeight:900,color:k.c,lineHeight:1}}>{k.v}</div>
+                {k.s&&<div style={{fontSize:9,color:"#444",marginTop:2}}>{k.s}</div>}
+              </div>
+            ))}
+          </div>
+
+          {/* Master bar */}
+          <div style={{paddingBottom:14}}>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"#444",marginBottom:4}}>
+              <span>Uso consolidado — {cards.length} cartões</span>
+              <span style={{color:bColor(tP),fontWeight:700}}>{tP}%</span>
+            </div>
+            <div style={{background:"rgba(255,255,255,0.07)",borderRadius:99,height:8,overflow:"hidden"}}>
+              <div style={{width:`${tP}%`,height:"100%",background:bColor(tP),borderRadius:99,transition:"width 0.5s"}}/>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* CONTENT */}
+      <div style={{maxWidth:980,margin:"16px auto",padding:"0 16px 80px"}}>
+        {view==="table"
+          ? <TableView cards={cards} editId={editId} form={form} setForm={setForm}
+              onEdit={c=>{setEditId(c.id);setForm({...c});}}
+              onSave={async()=>{const u=cards.map(c=>c.id===editId?{...form,limite:+form.limite,usado:+form.usado}:c);setEditId(null);await save(u);}}
+              onCancel={()=>setEditId(null)}
+              onDelete={async id=>await save(cards.filter(c=>c.id!==id))}/>
+          : <GridView cards={cards} editId={editId} form={form} setForm={setForm}
+              onEdit={c=>{setEditId(c.id);setForm({...c});}}
+              onSave={async()=>{const u=cards.map(c=>c.id===editId?{...form,limite:+form.limite,usado:+form.usado}:c);setEditId(null);await save(u);}}
+              onCancel={()=>setEditId(null)}
+              onDelete={async id=>await save(cards.filter(c=>c.id!==id))}/>
+        }
+      </div>
+
+      {/* ADD MODAL */}
+      {showAdd&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:300}} onClick={()=>setShowAdd(false)}>
+          <div style={{background:"#16161f",borderRadius:"20px 20px 0 0",padding:"24px 20px 48px",width:"100%",maxWidth:460,border:"1px solid rgba(255,255,255,0.1)"}} onClick={e=>e.stopPropagation()}>
+            <div style={{fontWeight:800,fontSize:16,marginBottom:16}}>➕ Novo Cartão</div>
+            <div style={{display:"flex",flexDirection:"column",gap:10}}>
+              <Fld label="Nome"><input value={newCard.nome} onChange={e=>setNewCard({...newCard,nome:e.target.value})} placeholder="Ex: Nubank João" style={IS}/></Fld>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+                <Fld label="Limite (R$)"><input type="number" value={newCard.limite} onChange={e=>setNewCard({...newCard,limite:e.target.value})} placeholder="0" style={IS}/></Fld>
+                <Fld label="Usado (R$)"><input type="number" value={newCard.usado} onChange={e=>setNewCard({...newCard,usado:e.target.value})} placeholder="0" style={IS}/></Fld>
+                <Fld label="Vencimento">
+                  <select value={newCard.vencimento} onChange={e=>setNewCard({...newCard,vencimento:e.target.value})} style={IS}>
+                    <option value="">--</option>{dias.map(d=><option key={d} value={d}>Dia {d}</option>)}
+                  </select>
+                </Fld>
+                <Fld label="Melhor Compra">
+                  <select value={newCard.melhorCompra} onChange={e=>setNewCard({...newCard,melhorCompra:e.target.value})} style={IS}>
+                    <option value="">--</option>{dias.map(d=><option key={d} value={d}>Dia {d}</option>)}
+                  </select>
+                </Fld>
+              </div>
+              <Fld label="Cor">
+                <div style={{display:"flex",alignItems:"center",gap:10,marginTop:6}}>
+                  <input type="color" value={newCard.cor} onChange={e=>setNewCard({...newCard,cor:e.target.value})} style={{width:44,height:32,border:"none",background:"none",cursor:"pointer"}}/>
+                  <span style={{fontSize:12,color:"#555"}}>{newCard.cor}</span>
+                </div>
+              </Fld>
+              <button onClick={addCard} style={{marginTop:8,background:"linear-gradient(135deg,#7c3aed,#4f46e5)",border:"none",borderRadius:12,color:"#fff",padding:"13px",fontWeight:800,fontSize:14,cursor:"pointer"}}>Adicionar Cartão</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── TABLE ─────────────────────────────────────────────────────────────────────
+function TableView({cards,editId,form,setForm,onEdit,onSave,onCancel,onDelete}){
+  const cols="2fr 80px 80px 80px 60px 55px 65px 70px";
+  return(
+    <div style={{background:"rgba(255,255,255,0.025)",border:"1px solid rgba(255,255,255,0.07)",borderRadius:14,overflow:"hidden"}}>
+      <div style={{display:"grid",gridTemplateColumns:cols,padding:"9px 14px",background:"rgba(255,255,255,0.05)",borderBottom:"1px solid rgba(255,255,255,0.07)"}}>
+        {["Cartão","Limite","Usado","Disponível","Uso","Venc.","Compra",""].map(h=>(
+          <div key={h} style={{fontSize:9,fontWeight:700,color:"#444",textTransform:"uppercase",letterSpacing:1}}>{h}</div>
+        ))}
+      </div>
+      {cards.map((card,i)=>{
+        const p=pct(card.usado,card.limite), disp=card.limite-card.usado, isEd=editId===card.id;
+        return(
+          <div key={card.id}>
+            <div style={{display:"grid",gridTemplateColumns:cols,padding:"9px 14px",borderBottom:i<cards.length-1?"1px solid rgba(255,255,255,0.04)":"none",alignItems:"center",background:isEd?"rgba(124,58,237,0.08)":"transparent"}}>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <div style={{width:9,height:9,borderRadius:"50%",background:card.cor,flexShrink:0}}/>
+                <span style={{fontSize:12,fontWeight:600}}>{card.nome}</span>
+              </div>
+              <span style={{fontSize:12,fontWeight:600,color:"#c0c0d0"}}>{fmtS(card.limite)}</span>
+              <span style={{fontSize:12,fontWeight:600,color:"#f87171"}}>{fmtS(card.usado)}</span>
+              <span style={{fontSize:12,fontWeight:600,color:disp>=0?"#34d399":"#ef4444"}}>{fmtS(disp)}</span>
+              <div>
+                <div style={{fontSize:10,fontWeight:700,color:bColor(p),marginBottom:3}}>{p}%</div>
+                <div style={{background:"rgba(255,255,255,0.08)",borderRadius:99,height:4,overflow:"hidden"}}>
+                  <div style={{width:`${p}%`,height:"100%",background:bColor(p),borderRadius:99}}/>
+                </div>
+              </div>
+              <span style={{fontSize:11,fontWeight:700,color:"#f59e0b"}}>{card.vencimento?`D${card.vencimento}`:"—"}</span>
+              <span style={{fontSize:11,fontWeight:700,color:"#38bdf8"}}>{card.melhorCompra?`D${card.melhorCompra}`:"—"}</span>
+              <div style={{display:"flex",gap:4}}>
+                <Abtn onClick={()=>onEdit(card)} c="#7c3aed">✏️</Abtn>
+                <Abtn onClick={()=>onDelete(card.id)} c="#ef4444">🗑</Abtn>
+              </div>
+            </div>
+            {isEd&&(
+              <div style={{background:"rgba(124,58,237,0.1)",borderBottom:"1px solid rgba(124,58,237,0.2)",padding:"12px 14px"}}>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginBottom:8}}>
+                  <Fld label="Limite"><input type="number" value={form.limite} onChange={e=>setForm({...form,limite:e.target.value})} style={IS}/></Fld>
+                  <Fld label="Usado"><input type="number" value={form.usado} onChange={e=>setForm({...form,usado:e.target.value})} style={IS}/></Fld>
+                  <Fld label="Vencimento">
+                    <select value={form.vencimento} onChange={e=>setForm({...form,vencimento:e.target.value})} style={IS}>
+                      <option value="">--</option>{dias.map(d=><option key={d} value={d}>Dia {d}</option>)}
+                    </select>
+                  </Fld>
+                  <Fld label="Melhor Compra">
+                    <select value={form.melhorCompra} onChange={e=>setForm({...form,melhorCompra:e.target.value})} style={IS}>
+                      <option value="">--</option>{dias.map(d=><option key={d} value={d}>Dia {d}</option>)}
+                    </select>
+                  </Fld>
+                </div>
+                <div style={{display:"flex",gap:6}}>
+                  <button onClick={onSave} style={{background:"#22c55e",border:"none",borderRadius:8,color:"#fff",padding:"7px 18px",fontWeight:700,cursor:"pointer",fontSize:12}}>✅ Salvar</button>
+                  <button onClick={onCancel} style={{background:"rgba(255,255,255,0.07)",border:"none",borderRadius:8,color:"#aaa",padding:"7px 14px",fontWeight:600,cursor:"pointer",fontSize:12}}>Cancelar</button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{display:"grid",gridTemplateColumns:cols,padding:"10px 14px",background:"rgba(255,255,255,0.05)",borderTop:"1px solid rgba(255,255,255,0.1)"}}>
+        <div style={{fontSize:11,fontWeight:800,color:"#555"}}>TOTAL ({cards.length})</div>
+        <div style={{fontSize:11,fontWeight:800,color:"#a78bfa"}}>{fmtS(cards.reduce((a,c)=>a+ +c.limite,0))}</div>
+        <div style={{fontSize:11,fontWeight:800,color:"#f87171"}}>{fmtS(cards.reduce((a,c)=>a+ +c.usado,0))}</div>
+        <div style={{fontSize:11,fontWeight:800,color:"#34d399"}}>{fmtS(cards.reduce((a,c)=>a+(+c.limite- +c.usado),0))}</div>
+        <div/><div/><div/><div/>
+      </div>
+    </div>
+  );
+}
+
+// ── GRID ──────────────────────────────────────────────────────────────────────
+function GridView({cards,editId,form,setForm,onEdit,onSave,onCancel,onDelete}){
+  return(
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(240px,1fr))",gap:10}}>
+      {cards.map(card=>{
+        const p=pct(card.usado,card.limite), disp=card.limite-card.usado, isEd=editId===card.id;
+        const sl=p<50?"✅ OK":p<80?"⚠️ Atenção":"🔴 Crítico";
+        return(
+          <div key={card.id} style={{background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.07)",borderRadius:12,overflow:"hidden"}}>
+            <div style={{background:card.cor,padding:"10px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontWeight:800,fontSize:12,color:"#fff"}}>{card.nome}</span>
+              <span style={{background:"rgba(0,0,0,0.3)",borderRadius:6,padding:"2px 7px",fontSize:9,fontWeight:700,color:"#fff"}}>{sl}</span>
+            </div>
+            <div style={{padding:"11px 12px"}}>
+              {isEd?(
+                <div style={{display:"flex",flexDirection:"column",gap:7}}>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7}}>
+                    <Fld label="Limite"><input type="number" value={form.limite} onChange={e=>setForm({...form,limite:e.target.value})} style={IS}/></Fld>
+                    <Fld label="Usado"><input type="number" value={form.usado} onChange={e=>setForm({...form,usado:e.target.value})} style={IS}/></Fld>
+                    <Fld label="Vencimento">
+                      <select value={form.vencimento} onChange={e=>setForm({...form,vencimento:e.target.value})} style={IS}>
+                        <option value="">--</option>{dias.map(d=><option key={d} value={d}>Dia {d}</option>)}
+                      </select>
+                    </Fld>
+                    <Fld label="Melhor Compra">
+                      <select value={form.melhorCompra} onChange={e=>setForm({...form,melhorCompra:e.target.value})} style={IS}>
+                        <option value="">--</option>{dias.map(d=><option key={d} value={d}>Dia {d}</option>)}
+                      </select>
+                    </Fld>
+                  </div>
+                  <div style={{display:"flex",gap:6}}>
+                    <button onClick={onSave} style={{flex:1,background:"#22c55e",border:"none",borderRadius:8,color:"#fff",padding:"7px",fontWeight:700,cursor:"pointer",fontSize:12}}>✅ Salvar</button>
+                    <button onClick={onCancel} style={{flex:1,background:"rgba(255,255,255,0.07)",border:"none",borderRadius:8,color:"#aaa",padding:"7px",fontWeight:600,cursor:"pointer",fontSize:12}}>Cancelar</button>
+                  </div>
+                </div>
+              ):(
+                <>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:5,marginBottom:9}}>
+                    {[{l:"Limite",v:fmtS(card.limite),c:"#a78bfa"},{l:"Usado",v:fmtS(card.usado),c:"#f87171"},{l:"Livre",v:fmtS(disp),c:disp>=0?"#34d399":"#ef4444"}].map(s=>(
+                      <div key={s.l} style={{background:"rgba(255,255,255,0.04)",borderRadius:6,padding:"4px 6px"}}>
+                        <div style={{fontSize:8,color:"#555",marginBottom:1}}>{s.l}</div>
+                        <div style={{fontSize:11,fontWeight:800,color:s.c}}>{s.v}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{marginBottom:9}}>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:9,color:"#555",marginBottom:3}}>
+                      <span>Uso do limite</span>
+                      <span style={{color:bColor(p),fontWeight:800}}>{p}%</span>
+                    </div>
+                    <div style={{background:"rgba(255,255,255,0.08)",borderRadius:99,height:6,overflow:"hidden"}}>
+                      <div style={{width:`${p}%`,height:"100%",background:bColor(p),borderRadius:99}}/>
+                    </div>
+                  </div>
+                  <div style={{display:"flex",gap:5,marginBottom:9}}>
+                    <div style={{flex:1,background:"rgba(245,158,11,0.1)",border:"1px solid rgba(245,158,11,0.2)",borderRadius:7,padding:"5px 7px"}}>
+                      <div style={{fontSize:8,color:"#888",marginBottom:1}}>📅 Vencimento</div>
+                      <div style={{fontSize:13,fontWeight:800,color:"#f59e0b"}}>{card.vencimento?`Dia ${card.vencimento}`:"—"}</div>
+                    </div>
+                    <div style={{flex:1,background:"rgba(56,189,248,0.1)",border:"1px solid rgba(56,189,248,0.2)",borderRadius:7,padding:"5px 7px"}}>
+                      <div style={{fontSize:8,color:"#888",marginBottom:1}}>🛒 Melhor Compra</div>
+                      <div style={{fontSize:13,fontWeight:800,color:"#38bdf8"}}>{card.melhorCompra?`Dia ${card.melhorCompra}`:"—"}</div>
+                    </div>
+                  </div>
+                  <div style={{display:"flex",gap:5}}>
+                    <button onClick={()=>onEdit(card)} style={{flex:1,background:"rgba(124,58,237,0.2)",border:"1px solid rgba(124,58,237,0.3)",borderRadius:7,color:"#a78bfa",padding:"6px",fontWeight:700,cursor:"pointer",fontSize:11}}>✏️ Editar</button>
+                    <button onClick={()=>onDelete(card.id)} style={{background:"rgba(239,68,68,0.15)",border:"1px solid rgba(239,68,68,0.2)",borderRadius:7,color:"#f87171",padding:"6px 9px",fontWeight:700,cursor:"pointer",fontSize:11}}>🗑</button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── ATOMS ─────────────────────────────────────────────────────────────────────
+function Tbtn({children,active,onClick}){
+  return <button onClick={onClick} style={{background:active?"rgba(124,58,237,0.3)":"rgba(255,255,255,0.05)",border:`1px solid ${active?"rgba(124,58,237,0.5)":"rgba(255,255,255,0.1)"}`,borderRadius:8,color:active?"#c4b5fd":"#555",padding:"7px 12px",fontWeight:700,fontSize:13,cursor:"pointer"}}>{children}</button>;
+}
+function Abtn({children,onClick,c}){
+  return <button onClick={onClick} style={{background:`${c}22`,border:`1px solid ${c}44`,borderRadius:6,color:c,padding:"4px 7px",cursor:"pointer",fontSize:11}}>{children}</button>;
+}
+function Fld({label,children}){
+  return <div><div style={{fontSize:9,color:"#555",letterSpacing:0.5,marginBottom:1}}>{label}</div>{children}</div>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
